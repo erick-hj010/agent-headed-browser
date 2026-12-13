@@ -56,9 +56,18 @@ python3 -m venv ~/.agent-headed-browser/venv
 机器上已有系统 Chromium/Chrome 的，可以跳过第二条，
 启动时加 `--executable /usr/bin/chromium` 指过去。
 
+Linux 还要补系统库和中日韩字体（缺字体时页面中文是方块，
+指纹也露馅）：
+
+```bash
+sudo ~/.agent-headed-browser/venv/bin/playwright install-deps chromium
+sudo apt install -y fonts-noto-cjk xvfb   # Debian/Ubuntu 口径
+```
+
 无显示器的 Linux（服务器、容器）：装 Xvfb，
-之后每条启动命令用 `xvfb-run -a` 包一层。
-窗口是真的，只是画在虚拟屏幕上，指纹和有屏机器一致。
+之后每条启动命令用 `xvfb-run -a -s "-screen 0 1440x900x24"` 包一层，
+给窗口一个常见家用分辨率。窗口是真的，只是画在虚拟屏幕上。
+macOS/Windows 有真桌面，不用 Xvfb，直接跑。
 
 ### 第 2 步：把家宽节点变成浏览器可用的本地代理
 
@@ -66,10 +75,24 @@ python3 -m venv ~/.agent-headed-browser/venv
 订阅节点）先经一个本地内核转成本地端口：
 
 - 已装家宽技能（`npx skills add erick-hj010/vpngate-auto-sub`）的：
-  它产出的订阅/钉死入口导入 mihomo（Clash 内核）或 sing-box，
-  在配置里开一个本地 mixed/socks 入站端口（如 127.0.0.1:1080），
-  把家宽节点选为该端口的出口。注册登录类活选钉死入口，
-  全程不换 IP；钉死入口断了就停，不自动跳到别的 IP。
+  它产出的订阅/钉死入口导入 **mihomo（Clash 内核，≥ 1.19.34**，
+  旧版不认 OpenVPN 节点）。家宽主力覆盖日本、韩国两国；
+  台湾/香港/美国出口要自备固定住宅代理，本技能的对齐表照用。
+  mihomo 最小入站配置（把家宽节点组选为出口）：
+
+  ```yaml
+  mixed-port: 1080          # 本地 SOCKS+HTTP 混合端口，只绑本机
+  bind-address: 127.0.0.1
+  mode: rule
+  # proxy-providers / proxies 里放家宽技能产出的订阅或钉死入口，
+  # rules 最后一行 MATCH,<家宽节点组名>
+  ```
+
+  家宽五种形态里，网关形态有自动钉死入口，注册登录直接选它；
+  订阅形态没有钉死入口，登录前在节点组里手动钉一个节点，
+  全程不换。钉死入口断了就停，不自动跳到别的 IP；
+  节点永久下线时，同国家内重新钉一个再登录，
+  不跨国家续登、不在会话中途换。
 - 已有现成住宅代理的：直接用它的 SOCKS/HTTP 地址，跳过本步。
 - 什么都没有的：先装家宽技能把出口搭好，再回来；
   没有住宅出口时本技能只能解决指纹墙，IP 墙还在，
@@ -113,8 +136,10 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 "$SKILL_DIR/scripts/launch.
   --check-ip --screenshot /tmp/check.png
 ```
 
-核对输出四项：出口 IP 国家对、`hosting=false`、
-`language`/`timezone` 与出口一致、`webdriver` 为 false 或 undefined。
+核对输出五项：出口 IP 国家对、`hosting=false`、`proxy=false`、
+`language`/`timezone` 与出口一致、`webdriver` 为 false。
+`--check-ip` 查询失败或出口是机房时脚本返回非零码，
+别忽略退出码。
 截图打开看一眼，页面正常渲染再往下走。
 任一项不对，先修再登录——拿错环境登录一次，
 账号就多一条异常记录。
@@ -129,12 +154,25 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 "$SKILL_DIR/scripts/launch.
 ```
 
 窗口保持 5 分钟，主人在窗口里完成登录（输密码、扫码、过验证）。
-密码不经过你、不进聊天、不进任何文件。
 登录成功后关窗口，登录态已落在档案里。
 下次同档案复开，直接是登录状态，不用再登。
+注意 `--hold` 是前台命令：主人操作慢就把秒数给足，
+或放后台跑，别让命令超时把窗口杀了。
 
-主人明确授权你代填的，也只填他当次给的，
-填完不留存、不复述。
+浏览器在无显示器服务器上、主人够不着窗口时，三条路选一：
+
+1. **本地登录迁档案**（推荐）：在主人自己电脑上用同一套
+   档案目录登录好，加密打包传到服务器解开。注意跨系统
+   （如 macOS→Linux）Cookie 加密方式不同，可能迁过去就失效，
+   失效就走下面两条。
+2. **扫码截图回传**：站点支持扫码登录的，你截图发主人，
+   他手机扫码确认，你这边等登录态落档案。
+3. **SSH 隧道 + VNC**：服务器上 x11vnc 只绑 127.0.0.1，
+   主人经 SSH 隧道连进来操作窗口。用完关 VNC，不对公网开。
+
+密码优先主人亲手输。主人明确授权你代填的，
+他当次给的密码会进你们的会话上下文——这是事实，不装不存在；
+填完不落盘、不复述、不进任何文件。
 
 ### 第 6 步：日常操作——真人节奏规矩
 
@@ -156,13 +194,26 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 "$SKILL_DIR/scripts/launch.
 
 用 Playwright 写操作脚本时，把上面规矩写进代码：
 `page.wait_for_timeout()` 带随机数、每步 `page.screenshot()`、
-异常即停。不要用 stealth 插件去伪造指纹——
+异常即停。输入用 `locator.press_sequentially(text, delay=随机毫秒)`
+逐字打，不用 `fill()` 整段灌。启动上下文 import 本技能
+`scripts/launch.py` 的 `open_headed_context()`，
+不要手写 launch 参数——自动化标记、WebRTC 防泄漏、
+档案权限都在里面，漏一个就多一处破绽。
+不要用 stealth 插件去伪造指纹——
 有头真窗口不需要伪造，伪造反而添破绽。
 
 ### 第 7 步：登录态保全
 
-- 档案目录就是账号的「这台电脑」，备份它等于备份登录态：
-  定期打包备份（加密存），机器迁移时整目录搬走即可复活。
+- 档案目录就是账号的「这台电脑」，备份它等于备份登录态。
+  备份前先确认没有 Chromium 在用这个档案，再加密打包：
+
+  ```bash
+  tar -czf - -C ~/.agent-headed-browser/profiles <用途名> | \
+    gpg -c --cipher-algo AES256 -o <用途名>-profile.tgz.gpg
+  ```
+
+  机器迁移时整目录解开搬走即可复活（跨系统 Cookie 加密
+  限制见第 5 步）。
 - 档案里有 Cookie，等同账号凭证：目录权限收紧（700），
   不进公开仓库、不发给任何人。
 - 登录态过期（复开跳登录页）是正常现象，重走第 5 步即可，
@@ -187,4 +238,4 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 "$SKILL_DIR/scripts/launch.
 - 重要账号（支付、主邮箱、资产类）不要走志愿者家宽节点：
   流量经过陌生人家的宽带，这类账号用主人自己的网络。
   家宽出口配的是侦察、比价、地区内容、一般账号操作。
-- 密码与验证码不落盘、不进聊天；登录步优先主人亲手。
+- 密码与验证码不落盘；登录步优先主人亲手，代填口径见第 5 步。

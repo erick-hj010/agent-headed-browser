@@ -1,7 +1,10 @@
 # agent-headed-browser：有头浏览器＋家宽出口
 
-**让你的智能体用真浏览器窗口、走住宅 IP 操作网站——
-无头过不了的人机验证墙、机房 IP 过不了的风控墙，这套配齐了过。**
+**让你的智能体用真浏览器窗口、走住宅 IP 操作网站。
+无头浏览器撞人机验证墙、机房 IP 撞风控墙——
+这套把三样配齐，墙明显变少（不保证任何站点必过，见边界）。
+与家宽技能 [vpngate-auto-sub](https://github.com/erick-hj010/vpngate-auto-sub)
+配套：家宽供日韩住宅出口，本技能管浏览器，先装家宽再装它。**
 
 ```bash
 npx skills add erick-hj010/agent-headed-browser
@@ -22,7 +25,7 @@ npx skills add erick-hj010/agent-headed-browser
 这套技能三样配齐：
 
 - **有头真窗口**：真 Chromium 窗口（无显示器用 Xvfb 虚拟屏），
-  指纹和家用电脑一致，不用 stealth 插件伪造；
+  真实渲染、去掉自动化标记，不用 stealth 插件伪造指纹；
 - **持久化档案**：登录态存在档案目录里，复开免登录，
   在站点眼里是同一个人同一台机器；
 - **家宽住宅出口**：流量走家庭宽带 IP，不是机房段，
@@ -54,18 +57,47 @@ python3 -m venv ~/.agent-headed-browser/venv
 
 # 自检：出口 IP、语言、时区、webdriver 标记一次看清
 xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 scripts/launch.py \
+  --profile ~/.agent-headed-browser/profiles/demo \
   --proxy socks5://127.0.0.1:1080 --locale ja-JP --timezone Asia/Tokyo \
-  --check-ip --screenshot check.png
+  --url https://example.com --check-ip --screenshot check.png
 ```
 
-输出里 `hosting=false`、国家对、语言时区对齐，就可以拿这个档案登录了。
+输出里 `hosting=false`、`proxy=false`、国家对、语言时区对齐，
+就可以拿这个档案登录了。自检输出长这样（脱敏示例）：
+
+```
+== 浏览器自检 ==
+{ "language": "ja-JP", "timezone": "Asia/Tokyo", "webdriver": false, ... }
+== 出口 IP ==
+{ "country": "Japan", "hosting": false, "proxy": false, ... }
+```
 完整落地步骤、真人节奏规矩、故障排查表都在 [SKILL.md](SKILL.md)，
 那是写给智能体照着执行的。
 
-## 边界
+## 和同类方案的区别
+
+| 方案 | 做法 | 差在哪 |
+|---|---|---|
+| stealth 插件 | JS 层打补丁改 webdriver/Canvas | 伪造层易和底层渲染打架露破绽，且不管机房 IP 和登录态 |
+| 商业指纹浏览器 | 多开隔离环境、批量养号矩阵 | 按席位付费、面向多号运营，对个人智能体过重 |
+| 本技能 | 有头真窗口＋持久化档案＋本地住宅代理＋真人节奏 | 开源零软件费，服务单人少量自有账号低频代管，明确不做批量 |
+
+## 边界与安全
 
 只操作自己的账号；不做批量注册、多账号轮换、刷量。
 重要账号（支付、主邮箱、资产类）不要走志愿者家宽节点，
-用自己的网络。密码不经过智能体、不落盘。
+用自己的网络。登录优先本人亲手输密码；
+授权智能体代填的，密码会进会话上下文，但不落盘、不复述。
+档案目录里是登录态 Cookie，等同账号凭证：
+脚本自动收紧到 700 权限，不进公开仓库、不外发。
+本仓不含任何节点数据、账号或遥测，只有脚本与方法。
+
+也可以不用 skills CLI，直接 `git clone` 本仓照 SKILL.md 做。
+
+## More Agent Skills
+
+- [vpngate-auto-sub](https://github.com/erick-hj010/vpngate-auto-sub) — 日韩家宽住宅出口，本技能的配套出口
+- [agent-temp-mail](https://github.com/erick-hj010/agent-temp-mail) — 智能体自己建测试邮箱、提取验证码
+- [muse-self-guide](https://github.com/erick-hj010/muse-self-guide) — Muse 自用指南，可选技能包里含本技能
 
 MIT 许可。
