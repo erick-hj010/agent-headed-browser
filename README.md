@@ -1,5 +1,7 @@
 # agent-headed-browser：有头浏览器＋家宽出口
 
+[简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md)
+
 **让你的智能体用真浏览器窗口、走住宅 IP 操作网站。
 无头浏览器撞人机验证墙、机房 IP 撞风控墙——
 这套把三样配齐，墙明显变少（不保证任何站点必过，见边界）。

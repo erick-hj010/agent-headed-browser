@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 import sys
+from contextlib import contextmanager
 from urllib.parse import urlparse, unquote
 
 DEFAULT_PORTS = {"socks5": 1080, "http": 8080, "https": 8080}
@@ -37,11 +38,13 @@ def parse_proxy(raw):
         raise ValueError(f"不支持的代理协议 {u.scheme}，用 socks5:// 或 http://")
     if not u.hostname:
         raise ValueError("代理地址缺主机名，形如 socks5://127.0.0.1:1080")
-    if scheme == "socks5" and u.username:
+    if scheme == "socks5" and (u.username or u.password):
         raise ValueError(
             "Chromium 不支持带账号密码的 SOCKS5 代理。改法：让本地内核"
             "（mihomo 等）接这个上游、转出一个无认证的本地 SOCKS 端口，"
             "浏览器挂本地端口；或换 HTTP 代理（支持账密）。")
+    if u.port == 0:
+        raise ValueError("代理端口不能为 0，写实际端口或省略用默认端口")
     host = u.hostname
     if ":" in host:  # IPv6
         host = f"[{host}]"
@@ -78,15 +81,71 @@ def build_launch_kwargs(proxy="", locale="", timezone="", executable="",
     return kwargs
 
 
-def open_headed_context(pw, profile, **kwargs):
-    """打开持久化档案的有头上下文。档案目录权限收紧到 700（里面是登录态）。"""
-    os.makedirs(profile, exist_ok=True)
+def redact_proxy(raw):
+    """自检输出用的代理显示：只留协议/主机/端口，账密永不打印。"""
+    if not raw:
+        return "直连"
+    try:
+        parsed = parse_proxy(raw)
+    except ValueError:
+        return "（代理地址不合法，已隐藏）"
+    suffix = "（含认证，账密已隐藏）" if "username" in parsed or "password" in parsed else ""
+    return parsed["server"] + suffix
+
+
+def prepare_profile(profile):
+    """建档案目录并收紧到 700。POSIX 上收紧失败直接抛错中止——
+    里面是登录态，静默放行等于把 Cookie 留在别人可读的目录里。"""
+    os.makedirs(profile, mode=0o700, exist_ok=True)
     try:
         os.chmod(profile, 0o700)
-    except OSError:
-        pass
-    return pw.chromium.launch_persistent_context(
-        profile, **build_launch_kwargs(**kwargs))
+    except OSError as e:
+        if os.name == "posix":
+            raise PermissionError(
+                f"档案目录权限收紧到 700 失败：{profile}（{e}）。"
+                "先修好该目录权限再启动，不要带着可被他人读取的登录态跑。") from e
+        print(f"提示：当前平台不支持 POSIX 700 权限语义，档案目录未收紧：{profile}",
+              file=sys.stderr)
+
+
+@contextmanager
+def profile_lock(profile):
+    """同一 profile 只许一个本启动器实例在用（flock 独占，非阻塞）。
+    无 fcntl 的平台（Windows）降级为提示后放行，靠 Chromium 自身单例锁兜底。"""
+    lock_path = os.path.join(profile, ".agent-headed-browser.lock")
+    handle = open(lock_path, "a+")
+    try:
+        try:
+            import fcntl
+        except ImportError:
+            print("提示：当前平台无 flock，档案互斥锁未生效；"
+                  "请自行保证同一 profile 同时只开一个浏览器。", file=sys.stderr)
+            yield
+            return
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError(
+                f"档案正在被本启动器使用：{profile}；等另一个实例退出后重试。") from exc
+        try:
+            yield
+        finally:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+    finally:
+        handle.close()
+
+
+def open_headed_context(pw, profile, launch_timeout=None, **kwargs):
+    """打开持久化档案的有头上下文。档案目录权限收紧到 700（里面是登录态）。
+    launch_timeout 为毫秒，None 用 Playwright 默认。上下文归调用方关闭。"""
+    options = build_launch_kwargs(**kwargs)
+    if launch_timeout is not None:
+        options["timeout"] = launch_timeout
+    prepare_profile(profile)
+    return pw.chromium.launch_persistent_context(profile, **options)
 
 
 def parse_args():
@@ -109,7 +168,34 @@ def parse_args():
                    help="忽略证书错误（仅限自建预发环境自签证书时用，正式站点不要开）")
     p.add_argument("--headless", action="store_true",
                    help="无头模式（仅调试用；正式操作站点请用有头，风控墙认这个）")
-    return p.parse_args()
+    p.add_argument("--launch-timeout", type=int, default=30000,
+                   help="浏览器启动超时毫秒数（默认 30000）")
+    p.add_argument("--navigation-timeout", type=int, default=60000,
+                   help="页面导航超时毫秒数（默认 60000）")
+    args = p.parse_args()
+    if args.hold < 0:
+        p.error("--hold 不能为负数（0 表示不等待）")
+    if args.launch_timeout <= 0 or args.navigation_timeout <= 0:
+        p.error("--launch-timeout / --navigation-timeout 必须为正数毫秒")
+    return args
+
+
+def _launch_error(exc, profile):
+    """把启动异常分类成可执行的修复提示；无法分类返回空串。"""
+    low = str(exc).lower()
+    if "singletonlock" in low or "already in use" in low:
+        return (f"档案被占用或留了锁：{profile}。先正常关闭使用该 profile 的浏览器，"
+                "确认相关 Chromium 进程已退出后，再检查并移除残留的 "
+                "SingletonLock。不要在进程运行时删锁。")
+    if "executable" in low:
+        return ("Chromium 不可用：运行 playwright install chromium，"
+                "或用 --executable 指定已安装的 Chromium。")
+    if "timeout" in low or "timed out" in low:
+        return ("浏览器启动超时：检查 --executable、显示服务与 profile 权限，"
+                "或用 --launch-timeout 增大上限。")
+    if "address already in use" in low or "failed to bind" in low:
+        return "浏览器调试端口冲突：关闭残留 Chromium 后重试。"
+    return ""
 
 
 def main():
@@ -136,26 +222,33 @@ def main():
         return 2
 
     exit_code = 0
+    launch_kwargs["timeout"] = args.launch_timeout
     with sync_playwright() as pw:
-        os.makedirs(args.profile, exist_ok=True)
         try:
-            os.chmod(args.profile, 0o700)
-        except OSError:
-            pass
+            prepare_profile(args.profile)
+        except OSError as e:
+            print(f"档案目录准备失败：{e}", file=sys.stderr)
+            return 2
+        try:
+            lock = profile_lock(args.profile)
+            lock.__enter__()
+        except (OSError, RuntimeError) as e:
+            print(str(e), file=sys.stderr)
+            return 1
         try:
             ctx = pw.chromium.launch_persistent_context(args.profile, **launch_kwargs)
         except Exception as e:
-            msg = str(e)
-            if "SingletonLock" in msg or "already in use" in msg:
-                print("档案被占用或留了锁：先确认没有别的 Chromium 在用这个 profile，"
-                      "再删掉 profile 里的 SingletonLock 文件重试。", file=sys.stderr)
-            print(f"启动失败：{msg[:500]}", file=sys.stderr)
+            hint = _launch_error(e, args.profile)
+            if hint:
+                print(hint, file=sys.stderr)
+            print(f"启动失败：{str(e)[:500]}", file=sys.stderr)
+            lock.__exit__(None, None, None)
             return 1
 
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             try:
-                page.goto(args.url, wait_until="domcontentloaded", timeout=60000)
+                page.goto(args.url, wait_until="domcontentloaded", timeout=args.navigation_timeout)
             except Exception as e:
                 print(f"打开页面失败：{str(e)[:300]}", file=sys.stderr)
                 print("先验代理通不通：curl -x socks5h://127.0.0.1:1080 "
@@ -175,16 +268,17 @@ def main():
             print("== 浏览器自检 ==")
             print(json.dumps(info, ensure_ascii=False, indent=2))
             print(f"profile: {args.profile}")
-            print(f"proxy: {args.proxy or '直连'}")
+            print(f"proxy: {redact_proxy(args.proxy)}")
             print(f"url: {page.url}  title: {page.title()}")
 
             if args.check_ip:
-                ip_page = ctx.new_page()
+                ip_page = None
                 try:
+                    ip_page = ctx.new_page()
                     resp = ip_page.goto(
                         "http://ip-api.com/json/?fields=status,country,regionName,"
                         "city,isp,proxy,hosting,timezone,query",
-                        wait_until="domcontentloaded", timeout=30000)
+                        wait_until="domcontentloaded", timeout=min(args.navigation_timeout, 30000))
                     data = json.loads(resp.text())
                     print("== 出口 IP ==")
                     print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -201,7 +295,11 @@ def main():
                           file=sys.stderr)
                     exit_code = 1
                 finally:
-                    ip_page.close()
+                    if ip_page is not None:
+                        try:
+                            ip_page.close()
+                        except Exception as e:
+                            print(f"关闭出口查询页面失败：{str(e)[:200]}", file=sys.stderr)
 
             if args.hold > 0:
                 print(f"窗口保持 {args.hold} 秒，人工操作完直接关窗即可，"
@@ -217,11 +315,13 @@ def main():
                     print(f"截图已存：{args.screenshot}")
                 except Exception as e:
                     print(f"截图失败（窗口可能已关）：{str(e)[:200]}", file=sys.stderr)
+                    exit_code = 1
         finally:
             try:
                 ctx.close()
             except Exception:
                 pass
+            lock.__exit__(None, None, None)
     return exit_code
 
 
