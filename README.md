@@ -27,7 +27,7 @@ npx skills add erick-hj010/agent-headed-browser
 这套技能三样配齐：
 
 - **有头真窗口**：真 Chromium 窗口（无显示器用 Xvfb 虚拟屏），
-  真实渲染、去掉自动化标记，不用 stealth 插件伪造指纹；
+  真实渲染、关掉 Chromium 自带的自动化开关（`--enable-automation`/`AutomationControlled`，使 `navigator.webdriver` 不为 true），不用 stealth 插件伪造指纹；这只是少一个显眼标记，不等于站点识别不出自动化、更不保证过风控；
 - **持久化档案**：登录态存在档案目录里，复开免登录，
   在站点眼里是同一个人同一台机器；
 - **家宽住宅出口**：流量走家庭宽带 IP，不是机房段，

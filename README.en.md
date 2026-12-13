@@ -16,7 +16,7 @@ Headless browsers lack a real window and can expose automation signals; their tr
 
 This skill combines:
 
-- **A real headed window:** Chromium renders normally; on a display-less machine use Xvfb. It removes automation markers. No stealth plugin is used to fake fingerprints.
+- **A real headed window:** Chromium renders normally; on a display-less machine use Xvfb. It turns off Chromium's built-in automation switches (`--enable-automation`/`AutomationControlled`, so `navigator.webdriver` is not true). No stealth plugin is used to fake fingerprints; this removes one obvious marker, it does not make automation undetectable or guarantee passing any site's checks.
 - **A persistent profile:** Login state stays in the profile and is available on relaunch.
 - **A residential exit:** Traffic uses a household broadband IP. Align locale, timezone, and IP country.
 

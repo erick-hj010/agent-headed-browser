@@ -15,6 +15,8 @@ class LaunchEdgeTests(unittest.TestCase):
     self.assertEqual(kwargs["timezone_id"], "Asia/Tokyo")
     self.assertTrue(kwargs["headless"] and kwargs["ignore_https_errors"])
     self.assertIn("--force-webrtc-ip-handling-policy=disable_non_proxied_udp", kwargs["args"])
+    self.assertEqual(kwargs["ignore_default_args"], ["--enable-automation"])
+    self.assertIn("--disable-blink-features=AutomationControlled", kwargs["args"])
 
 
  def test_profile_creation_failure_propagates(self):

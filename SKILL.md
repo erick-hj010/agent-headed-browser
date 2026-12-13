@@ -137,7 +137,7 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 "$SKILL_DIR/scripts/launch.
 ```
 
 核对输出五项：出口 IP 国家对、`hosting=false`、`proxy=false`、
-`language`/`timezone` 与出口一致、`webdriver` 为 false。
+`language`/`timezone` 与出口一致、`webdriver` 为 false（这只证明自动化开关已关，不证明站点识别不出自动化）。
 `--check-ip` 查询失败或出口是机房时脚本返回非零码，
 别忽略退出码。
 截图打开看一眼，页面正常渲染再往下走。

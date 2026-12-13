@@ -60,7 +60,7 @@ def build_launch_kwargs(proxy="", locale="", timezone="", executable="",
                         headless=False, ignore_https_errors=False):
     kwargs = {
         "headless": headless,
-        # 去掉自动化标记：否则有头窗口里 navigator.webdriver 仍为 true
+        # 关自动化开关：否则有头窗口里 navigator.webdriver 仍为 true（不等于不可识别）
         "ignore_default_args": ["--enable-automation"],
         "args": (["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else [])
         + ["--disable-blink-features=AutomationControlled",
