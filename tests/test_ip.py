@@ -35,6 +35,22 @@ class CheckIP(Sandbox):
         self.assertIn('没成功', self.stderr.getvalue())
         self.assertNotIn('hosting=true', self.stdout.getvalue())
 
+    def test_missing_hosting(self):
+        self.body.return_value = '{"status":"success","proxy":false}'
+        self.check_ip(1)
+        self.assertIn('未返回有效 hosting 字段', self.stderr.getvalue())
+
+    def test_non_bool_hosting(self):
+        self.body.return_value = '{"status":"success","hosting":0,"proxy":false}'
+        self.check_ip(1)
+        self.assertIn('未返回有效 hosting 字段', self.stderr.getvalue())
+
+    def test_string_hosting(self):
+        self.body.return_value = '{"status":"success","hosting":"false","proxy":false}'
+        self.check_ip(1)
+        self.assertIn('未返回有效 hosting 字段', self.stderr.getvalue())
+        self.assertNotIn('hosting=true', self.stdout.getvalue())
+
     def test_missing_status(self):
         self.body.return_value = '{}'
         self.check_ip(1)

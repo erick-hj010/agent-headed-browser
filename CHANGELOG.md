@@ -1,5 +1,11 @@
 # 升级日志
 
+## v0.2.3 — 2026-12-14（第三轮审查修复）
+
+- **`--check-ip` 不再误报通过**：响应 `status=success` 但缺 `hosting` 字段或该字段非布尔值时，判自检失败返回 1（原先仍退出 0）；`hosting=true` 仍按机房出口失败返回 1。
+- **档案权限失败测试收紧**：helper 例改 `assertRaises` + `assert_not_called` 锁「chmod 失败必须中止、不启动浏览器」，CLI 例明确断言退出码 2 与报错文案（原断言存在假绿）。
+- **测试**：新增缺 `hosting` / 非布尔 `hosting`（整数 0、字符串）回归用例，`tests/` 共 79 项离线用例全绿。
+
 ## v0.2.2 — 2026-12-14（第二轮审查残留）
 
 - **「去掉自动化标记」口径收紧**：三语 README 与 SKILL.md 写明只是关掉 Chromium 自带自动化开关（`navigator.webdriver` 不为 true），不等于站点识别不出自动化、不保证过风控；启动参数断言补进测试。真实 Chromium/代理集成仍未测（离线 mock）。

@@ -64,15 +64,16 @@ class Profile(Sandbox):
         self.profile.mkdir(parents=True)
         self.profile.chmod(0o755)
         with patch.object(os, 'chmod', side_effect=PermissionError('mock denied')):
-            try:
+            with self.assertRaisesRegex(PermissionError, '权限收紧到 700 失败'):
                 launch.open_headed_context(self.browser, self.profile)
-            except PermissionError:
-                return
-        self.assertTrue(self.stderr.getvalue() or not self.start.called)
+        self.start.assert_not_called()
 
     def test_cli_permission_failure_visible(self):
         self.profile.mkdir(parents=True)
         self.profile.chmod(0o755)
         with patch.object(os, 'chmod', side_effect=PermissionError('mock denied')):
             status = self.invoke('--profile', str(self.profile))
-        self.assertTrue(status or self.stderr.getvalue())
+        self.assertEqual(status, 2)
+        self.assertIn('档案目录准备失败', self.stderr.getvalue())
+        self.assertIn('权限收紧到 700 失败', self.stderr.getvalue())
+        self.start.assert_not_called()

@@ -285,7 +285,11 @@ def main():
                     if data.get("status") != "success":
                         print("出口 IP 查询没成功，自检不算过。", file=sys.stderr)
                         exit_code = 1
-                    elif data.get("hosting"):
+                    elif not isinstance(data.get("hosting"), bool):
+                        print("出口 IP 查询未返回有效 hosting 字段，自检不算过。",
+                              file=sys.stderr)
+                        exit_code = 1
+                    elif data["hosting"]:
                         print("警告：出口被判定为机房 IP（hosting=true），不是住宅出口。")
                         exit_code = 1
                     if data.get("proxy"):
