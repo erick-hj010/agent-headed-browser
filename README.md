@@ -92,6 +92,8 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 scripts/launch.py \
 授权智能体代填的，密码会进会话上下文，但不落盘、不复述。
 档案目录里是登录态 Cookie，等同账号凭证：
 脚本自动收紧到 700 权限，不进公开仓库、不外发。
+POSIX 上收紧失败直接拒绝启动（有意的：档案不要放在不支持 chmod 的
+FAT 等文件系统上，登录态目录不该放那种盘）。
 本仓不含任何节点数据、账号或遥测，只有脚本与方法。
 
 也可以不用 skills CLI，直接 `git clone` 本仓照 SKILL.md 做。

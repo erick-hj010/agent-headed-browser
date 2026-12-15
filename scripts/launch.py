@@ -38,17 +38,26 @@ def parse_proxy(raw):
         raise ValueError(f"不支持的代理协议 {u.scheme}，用 socks5:// 或 http://")
     if not u.hostname:
         raise ValueError("代理地址缺主机名，形如 socks5://127.0.0.1:1080")
+    if u.path not in ("", "/") or u.query or u.fragment:
+        raise ValueError("代理地址不要带路径/查询/片段，形如 socks5://127.0.0.1:1080")
+    if u.password and not u.username:
+        raise ValueError("代理地址有密码没账号，形如 http://user:pass@127.0.0.1:7890")
     if scheme == "socks5" and (u.username or u.password):
         raise ValueError(
             "Chromium 不支持带账号密码的 SOCKS5 代理。改法：让本地内核"
             "（mihomo 等）接这个上游、转出一个无认证的本地 SOCKS 端口，"
             "浏览器挂本地端口；或换 HTTP 代理（支持账密）。")
-    if u.port == 0:
+    try:
+        port = u.port
+    except ValueError:
+        raise ValueError(
+            "代理端口不合法（1 到 65535 的整数），形如 socks5://127.0.0.1:1080") from None
+    if port == 0:
         raise ValueError("代理端口不能为 0，写实际端口或省略用默认端口")
     host = u.hostname
     if ":" in host:  # IPv6
         host = f"[{host}]"
-    proxy = {"server": f"{scheme}://{host}:{u.port or DEFAULT_PORTS[scheme]}"}
+    proxy = {"server": f"{scheme}://{host}:{port or DEFAULT_PORTS[scheme]}"}
     if u.username:
         proxy["username"] = unquote(u.username)
     if u.password:

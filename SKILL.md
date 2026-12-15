@@ -215,7 +215,8 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 "$SKILL_DIR/scripts/launch.
   机器迁移时整目录解开搬走即可复活（跨系统 Cookie 加密
   限制见第 5 步）。
 - 档案里有 Cookie，等同账号凭证：目录权限收紧（700），
-  不进公开仓库、不发给任何人。
+  不进公开仓库、不发给任何人。POSIX 上收紧失败拒绝启动
+  （有意的：档案不要放 FAT 等不支持 chmod 的文件系统）。
 - 登录态过期（复开跳登录页）是正常现象，重走第 5 步即可，
   不要换档案、不要换出口国家。
 

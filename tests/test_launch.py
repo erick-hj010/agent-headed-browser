@@ -27,6 +27,23 @@ class ParseProxyLegacy(unittest.TestCase):
             pass
 
 
+    def test_proxy_path_query_fragment_rejected(self):
+        for raw in ("http://127.0.0.1:7890/path", "http://127.0.0.1:7890/?x=1",
+                    "http://127.0.0.1:7890/#frag"):
+            with self.assertRaises(ValueError):
+                parse_proxy(raw)
+        assert parse_proxy("http://127.0.0.1:7890/")["server"] == "http://127.0.0.1:7890"
+
+    def test_password_without_username_rejected(self):
+        with self.assertRaises(ValueError):
+            parse_proxy("http://:pass@127.0.0.1:7890")
+
+    def test_bad_port_rejected_with_chinese_hint(self):
+        for raw in ("http://127.0.0.1:99999", "http://127.0.0.1:abc"):
+            with self.assertRaises(ValueError) as caught:
+                parse_proxy(raw)
+            assert "代理端口不合法" in str(caught.exception)
+
 
 if __name__ == '__main__':
     unittest.main()
