@@ -56,6 +56,12 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 scripts/launch.py \
 
 完全な導入手順、人間らしい操作のルール、トラブルシューティングは、エージェント向けの [SKILL.md](SKILL.md) を参照してください。
 
+機械可読な出力が必要なら `--json` を付けます。stdout には JSON オブジェクト
+1 つだけ（`ok`/`exit_code`/`browser`/`ip`/`ip_ok`/`screenshot`/`errors`、
+プロキシの認証情報は伏せ字）が出力され、人向けの案内は stderr に回ります。
+終了コードは変わりません。`--locale`（BCP 47 形式）と `--timezone`
+（IANA 名）は起動前に検証され、間違いは終了コード 2 で止まります。
+
 ## 類似方式との違い
 
 | 方式 | 内容 | 違い |

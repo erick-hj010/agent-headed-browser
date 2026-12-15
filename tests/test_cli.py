@@ -75,8 +75,9 @@ class Startup(Sandbox):
 
     def test_manager_enter_failure(self):
         self.manager.__enter__.side_effect = RuntimeError('driver unavailable')
-        with self.assertRaisesRegex(RuntimeError, 'driver unavailable'):
-            self.invoke()
+        # v0.2.5 起驱动启动失败受控返回 1（--json 下进报告），不再裸抛
+        self.assertEqual(self.invoke(), 1)
+        self.assertIn('driver unavailable', self.stderr.getvalue())
         self.start.assert_not_called()
 
     def test_lock_message(self):
@@ -128,15 +129,16 @@ class Lifecycle(Sandbox):
 
     def test_evaluation_error_cleanup(self):
         self.page.evaluate.side_effect = RuntimeError('evaluate')
-        with self.assertRaisesRegex(RuntimeError, 'evaluate'):
-            self.invoke()
+        # v0.2.5 起页面信息读取失败受控返回 1，不再裸抛 traceback
+        self.assertEqual(self.invoke(), 1)
+        self.assertIn('evaluate', self.stderr.getvalue())
         self.context.close.assert_called_once_with()
         self.manager.__exit__.assert_called_once()
 
     def test_title_error_cleanup(self):
         self.page.title.side_effect = RuntimeError('title')
-        with self.assertRaisesRegex(RuntimeError, 'title'):
-            self.invoke()
+        self.assertEqual(self.invoke(), 1)
+        self.assertIn('title', self.stderr.getvalue())
         self.context.close.assert_called_once_with()
 
     def test_negative_hold(self):

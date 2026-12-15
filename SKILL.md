@@ -140,6 +140,10 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 "$SKILL_DIR/scripts/launch.
 `language`/`timezone` 与出口一致、`webdriver` 为 false（这只证明自动化开关已关，不证明站点识别不出自动化）。
 `--check-ip` 查询失败或出口是机房时脚本返回非零码，
 别忽略退出码。
+自检要程序判读时加 `--json`：stdout 只出一个 JSON 对象
+（`ok`/`exit_code`/`browser`/`ip`/`ip_ok`/`errors`），
+按 `ok` 与 `ip_ok` 判过没过，别正则抠人类输出；提示走 stderr。
+`--locale`/`--timezone` 写错会在开浏览器前报错退出 2，先改对再跑。
 截图打开看一眼，页面正常渲染再往下走。
 任一项不对，先修再登录——拿错环境登录一次，
 账号就多一条异常记录。

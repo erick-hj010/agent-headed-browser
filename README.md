@@ -76,6 +76,12 @@ xvfb-run -a ~/.agent-headed-browser/venv/bin/python3 scripts/launch.py \
 完整落地步骤、真人节奏规矩、故障排查表都在 [SKILL.md](SKILL.md)，
 那是写给智能体照着执行的。
 
+智能体要机器可读结果时加 `--json`：stdout 只输出一个 JSON 对象
+（`ok`/`exit_code`/`browser`/`ip`/`ip_ok`/`screenshot`/`errors` 等字段，
+代理账密已脱敏），人类提示改走 stderr，退出码不变。
+`--locale`（BCP47 形态）与 `--timezone`（IANA 名）会在启动前校验，
+写错直接报错退出 2，不会带着错环境把浏览器开起来。
+
 ## 和同类方案的区别
 
 | 方案 | 做法 | 差在哪 |

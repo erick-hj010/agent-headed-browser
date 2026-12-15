@@ -56,6 +56,12 @@ When `hosting=false`, `proxy=false`, the country is correct, and locale/timezone
 
 Complete setup steps, human-pace rules, and troubleshooting are in [SKILL.md](SKILL.md), written for the agent to follow.
 
+For machine-readable output add `--json`: stdout carries exactly one JSON
+object (`ok`/`exit_code`/`browser`/`ip`/`ip_ok`/`screenshot`/`errors`,
+proxy credentials redacted), human hints move to stderr, exit codes unchanged.
+`--locale` (BCP 47 shape) and `--timezone` (IANA name) are validated before
+launch; a typo exits with code 2 instead of opening the browser misaligned.
+
 ## How it differs from similar options
 
 | Option | Approach | Difference |

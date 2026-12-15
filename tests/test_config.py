@@ -104,7 +104,7 @@ class Arguments(Sandbox):
             self.assertEqual(vars(launch.parse_args()), dict(
                 profile=os.path.join(os.environ['HOME'], '.agent-headed-browser/profile'),
                 proxy='', url='about:blank', screenshot='', locale='', timezone='', executable='',
-                check_ip=False, hold=0, ignore_https_errors=False, headless=False,
+                check_ip=False, json=False, hold=0, ignore_https_errors=False, headless=False,
                 launch_timeout=30000, navigation_timeout=60000))
 
     def test_last_value_wins(self):

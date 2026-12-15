@@ -19,11 +19,14 @@ mihomo 转出来的本地端口就是这个形态）。
 import argparse
 import json
 import os
+import re
 import sys
 from contextlib import contextmanager
 from urllib.parse import urlparse, unquote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_PORTS = {"socks5": 1080, "http": 8080, "https": 8080}
+LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
 
 
 def parse_proxy(raw):
@@ -77,6 +80,16 @@ def build_launch_kwargs(proxy="", locale="", timezone="", executable="",
            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
         "no_viewport": True,  # 用真窗口尺寸，不用 Playwright 默认视口
     }
+    if locale and not LOCALE_RE.fullmatch(locale):
+        raise ValueError(
+            f"locale 格式不合法：{locale}；请使用 BCP47 语言标签，如 zh-CN、ja-JP 或 en")
+    if timezone:
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(
+                f"时区不合法：{timezone}；请使用有效 IANA 时区，如 Asia/Tokyo。"
+                "部分平台需要安装 tzdata 包后才能识别时区。") from None
     if proxy:
         kwargs["proxy"] = parse_proxy(proxy)
     if locale:
@@ -167,6 +180,8 @@ def parse_args():
     p.add_argument("--screenshot", default="", help="截图保存路径（PNG）")
     p.add_argument("--locale", default="", help="浏览器语言，如 ja-JP / ko-KR / zh-CN；应与出口地区对齐")
     p.add_argument("--timezone", default="", help="时区，如 Asia/Tokyo / Asia/Seoul；应与出口地区对齐")
+    p.add_argument("--json", action="store_true",
+                   help="以 JSON 格式输出结构化自检报告")
     p.add_argument("--executable", default="", help="系统 Chromium 可执行文件路径；留空用 Playwright 自带")
     p.add_argument("--check-ip", action="store_true",
                    help="查出口 IP/地区/是否机房并打印自检；查询失败或机房出口返回非零码")
@@ -186,6 +201,15 @@ def parse_args():
         p.error("--hold 不能为负数（0 表示不等待）")
     if args.launch_timeout <= 0 or args.navigation_timeout <= 0:
         p.error("--launch-timeout / --navigation-timeout 必须为正数毫秒")
+    if args.locale and not LOCALE_RE.fullmatch(args.locale):
+        p.error(f"locale 格式不合法：{args.locale}；请使用 BCP47 语言标签，如 zh-CN、ja-JP 或 en")
+    if args.timezone:
+        try:
+            ZoneInfo(args.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            p.error(
+                f"时区不合法：{args.timezone}；请使用有效 IANA 时区，如 Asia/Tokyo。"
+                "部分平台需要安装 tzdata 包后才能识别时区。")
     return args
 
 
@@ -209,17 +233,47 @@ def _launch_error(exc, profile):
 
 def main():
     args = parse_args()
+    report = {
+        "ok": False,
+        "exit_code": 0,
+        "profile": args.profile,
+        "proxy": redact_proxy(args.proxy),
+        "url": args.url,
+        "title": None,
+        "browser": None,
+        "ip": None,
+        "ip_ok": None,
+        "screenshot": None,
+        "errors": [],
+    }
+
+    def emit(code):
+        report["exit_code"] = code
+        report["ok"] = code == 0
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False))
+        return code
+
+    def say(message, error=False):
+        print(message, file=sys.stderr if args.json or error else sys.stdout)
+
+    def fail(message, code=1, advisory=False):
+        # advisory=True 的警告在人类模式仍打 stdout（与旧版一致），--json 下 say() 自动转 stderr
+        report["errors"].append(message)
+        say(message, error=not advisory)
+        return code
+
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        print("缺依赖：pip install playwright && playwright install chromium", file=sys.stderr)
-        return 2
+        fail("缺依赖：pip install playwright && playwright install chromium")
+        return emit(2)
 
     if not args.headless and sys.platform.startswith("linux") \
             and not os.environ.get("DISPLAY"):
-        print("提示：没有 DISPLAY，有头窗口起不来。用 xvfb-run -a 包一层再跑，"
-              "或加 --headless（不推荐，风控墙会认）。", file=sys.stderr)
-        return 2
+        fail("提示：没有 DISPLAY，有头窗口起不来。用 xvfb-run -a 包一层再跑，"
+             "或加 --headless（不推荐，风控墙会认）。")
+        return emit(2)
 
     try:
         launch_kwargs = build_launch_kwargs(
@@ -227,115 +281,140 @@ def main():
             executable=args.executable, headless=args.headless,
             ignore_https_errors=args.ignore_https_errors)
     except ValueError as e:
-        print(f"代理地址不对：{e}", file=sys.stderr)
-        return 2
+        fail(f"代理地址不对：{e}")
+        return emit(2)
 
     exit_code = 0
     launch_kwargs["timeout"] = args.launch_timeout
-    with sync_playwright() as pw:
-        try:
-            prepare_profile(args.profile)
-        except OSError as e:
-            print(f"档案目录准备失败：{e}", file=sys.stderr)
-            return 2
-        try:
-            lock = profile_lock(args.profile)
-            lock.__enter__()
-        except (OSError, RuntimeError) as e:
-            print(str(e), file=sys.stderr)
-            return 1
-        try:
-            ctx = pw.chromium.launch_persistent_context(args.profile, **launch_kwargs)
-        except Exception as e:
-            hint = _launch_error(e, args.profile)
-            if hint:
-                print(hint, file=sys.stderr)
-            print(f"启动失败：{str(e)[:500]}", file=sys.stderr)
-            lock.__exit__(None, None, None)
-            return 1
-
-        try:
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+    ctx = None
+    lock = None
+    try:
+        with sync_playwright() as pw:
             try:
-                page.goto(args.url, wait_until="domcontentloaded", timeout=args.navigation_timeout)
-            except Exception as e:
-                print(f"打开页面失败：{str(e)[:300]}", file=sys.stderr)
-                print("先验代理通不通：curl -x socks5h://127.0.0.1:1080 "
-                      "http://ip-api.com/json/（端口换成你的）", file=sys.stderr)
-                return 1
-
-            info = page.evaluate("""() => ({
-                ua: navigator.userAgent,
-                language: navigator.language,
-                languages: navigator.languages,
-                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                webdriver: navigator.webdriver,
-                platform: navigator.platform,
-                outer: [window.outerWidth, window.outerHeight],
-                inner: [window.innerWidth, window.innerHeight],
-            })""")
-            print("== 浏览器自检 ==")
-            print(json.dumps(info, ensure_ascii=False, indent=2))
-            print(f"profile: {args.profile}")
-            print(f"proxy: {redact_proxy(args.proxy)}")
-            print(f"url: {page.url}  title: {page.title()}")
-
-            if args.check_ip:
-                ip_page = None
+                prepare_profile(args.profile)
+            except OSError as e:
+                fail(f"档案目录准备失败：{e}")
+                exit_code = 2
+            if exit_code == 0:
                 try:
-                    ip_page = ctx.new_page()
-                    resp = ip_page.goto(
-                        "http://ip-api.com/json/?fields=status,country,regionName,"
-                        "city,isp,proxy,hosting,timezone,query",
-                        wait_until="domcontentloaded", timeout=min(args.navigation_timeout, 30000))
-                    data = json.loads(resp.text())
-                    print("== 出口 IP ==")
-                    print(json.dumps(data, ensure_ascii=False, indent=2))
-                    if data.get("status") != "success":
-                        print("出口 IP 查询没成功，自检不算过。", file=sys.stderr)
-                        exit_code = 1
-                    elif not isinstance(data.get("hosting"), bool):
-                        print("出口 IP 查询未返回有效 hosting 字段，自检不算过。",
-                              file=sys.stderr)
-                        exit_code = 1
-                    elif data["hosting"]:
-                        print("警告：出口被判定为机房 IP（hosting=true），不是住宅出口。")
-                        exit_code = 1
-                    if data.get("proxy"):
-                        print("提示：出口被标记 proxy=true，部分站点会加严验证。")
-                except Exception as e:
-                    print(f"出口 IP 查询失败：{e}（ip-api 限流时隔一会儿再查）",
-                          file=sys.stderr)
+                    lock = profile_lock(args.profile)
+                    lock.__enter__()
+                except (OSError, RuntimeError) as e:
+                    fail(str(e))
                     exit_code = 1
-                finally:
-                    if ip_page is not None:
+            if exit_code == 0:
+                try:
+                    ctx = pw.chromium.launch_persistent_context(args.profile, **launch_kwargs)
+                except Exception as e:
+                    hint = _launch_error(e, args.profile)
+                    if hint:
+                        say(hint, error=True)
+                    fail(f"启动失败：{str(e)[:500]}")
+                    exit_code = 1
+
+            if ctx is not None:
+                try:
+                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    page_ok = False
+                    try:
+                        page.goto(args.url, wait_until="domcontentloaded", timeout=args.navigation_timeout)
+                    except Exception as e:
+                        fail(f"打开页面失败：{str(e)[:300]}")
+                        say("先验代理通不通：curl -x socks5h://127.0.0.1:1080 "
+                            "http://ip-api.com/json/（端口换成你的）", error=True)
+                        exit_code = 1
+
+                    if exit_code == 0:
                         try:
-                            ip_page.close()
+                            info = page.evaluate("""() => ({
+                                ua: navigator.userAgent,
+                                language: navigator.language,
+                                languages: navigator.languages,
+                                timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                                webdriver: navigator.webdriver,
+                                platform: navigator.platform,
+                                outer: [window.outerWidth, window.outerHeight],
+                                inner: [window.innerWidth, window.innerHeight],
+                            })""")
+                            title = page.title()
+                            report["browser"] = info
+                            report["url"] = page.url
+                            report["title"] = title
+                            say("== 浏览器自检 ==")
+                            say(json.dumps(info, ensure_ascii=False, indent=2))
+                            say(f"profile: {args.profile}")
+                            say(f"proxy: {redact_proxy(args.proxy)}")
+                            say(f"url: {page.url}  title: {title}")
+                            page_ok = True
                         except Exception as e:
-                            print(f"关闭出口查询页面失败：{str(e)[:200]}", file=sys.stderr)
+                            fail(f"浏览器页面信息读取失败：{str(e)[:300]}")
+                            exit_code = 1
 
-            if args.hold > 0:
-                print(f"窗口保持 {args.hold} 秒，人工操作完直接关窗即可，"
-                      f"或等它到时自己关。")
-                try:
-                    ctx.wait_for_event("close", timeout=args.hold * 1000)
-                except Exception:
-                    pass  # 到时未关，走下面正常关闭
+                    if args.check_ip and exit_code == 0:
+                        ip_page = None
+                        try:
+                            ip_page = ctx.new_page()
+                            resp = ip_page.goto(
+                                "http://ip-api.com/json/?fields=status,country,regionName,"
+                                "city,isp,proxy,hosting,timezone,query",
+                                wait_until="domcontentloaded", timeout=min(args.navigation_timeout, 30000))
+                            data = json.loads(resp.text())
+                            report["ip"] = data
+                            say("== 出口 IP ==")
+                            say(json.dumps(data, ensure_ascii=False, indent=2))
+                            if data.get("status") != "success":
+                                fail("出口 IP 查询没成功，自检不算过。")
+                                exit_code = 1
+                            elif not isinstance(data.get("hosting"), bool):
+                                fail("出口 IP 查询未返回有效 hosting 字段，自检不算过。")
+                                exit_code = 1
+                            elif data["hosting"]:
+                                fail("警告：出口被判定为机房 IP（hosting=true），不是住宅出口。", advisory=True)
+                                exit_code = 1
+                            if data.get("proxy"):
+                                say("提示：出口被标记 proxy=true，部分站点会加严验证。")
+                            report["ip_ok"] = (
+                                data.get("status") == "success"
+                                and isinstance(data.get("hosting"), bool)
+                                and not data["hosting"])
+                        except Exception as e:
+                            fail(f"出口 IP 查询失败：{e}（ip-api 限流时隔一会儿再查）")
+                            report["ip_ok"] = False
+                            exit_code = 1
+                        finally:
+                            if ip_page is not None:
+                                try:
+                                    ip_page.close()
+                                except Exception as e:
+                                    say(f"关闭出口查询页面失败：{str(e)[:200]}", error=True)
 
-            if args.screenshot:
-                try:
-                    page.screenshot(path=args.screenshot)
-                    print(f"截图已存：{args.screenshot}")
-                except Exception as e:
-                    print(f"截图失败（窗口可能已关）：{str(e)[:200]}", file=sys.stderr)
-                    exit_code = 1
-        finally:
-            try:
-                ctx.close()
-            except Exception:
-                pass
-            lock.__exit__(None, None, None)
-    return exit_code
+                    if args.hold > 0 and page_ok:
+                        say(f"窗口保持 {args.hold} 秒，人工操作完直接关窗即可，"
+                            f"或等它到时自己关。")
+                        try:
+                            ctx.wait_for_event("close", timeout=args.hold * 1000)
+                        except Exception:
+                            pass  # 到时未关，走下面正常关闭
+
+                    if args.screenshot and page_ok:
+                        try:
+                            page.screenshot(path=args.screenshot)
+                            report["screenshot"] = args.screenshot
+                            say(f"截图已存：{args.screenshot}")
+                        except Exception as e:
+                            fail(f"截图失败（窗口可能已关）：{str(e)[:200]}")
+                            exit_code = 1
+                finally:
+                    try:
+                        ctx.close()
+                    except Exception:
+                        pass
+            if lock is not None:
+                lock.__exit__(None, None, None)
+    except Exception as e:
+        fail(f"启动失败：{str(e)[:500]}")
+        exit_code = 1
+    return emit(exit_code)
 
 
 if __name__ == "__main__":
